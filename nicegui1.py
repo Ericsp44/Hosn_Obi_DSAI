@@ -1,17 +1,3 @@
-"""Hosn Obi – Scoreboard mit Kamera-Overlay, YOLOv8-Erkennung und Sprachausgabe (reines Python).
-
-Start:   pip install nicegui ultralytics opencv-python pillow cv2-enumerate-cameras
-         Windows zusätzlich: pip install pyttsx3
-         python hosn_obi.py [pfad/zu/best.pt]
-Modell:  Pfad per Argument, per HOSN_MODEL oder als best.pt neben dieser Datei.
-Gerät:   automatisch CUDA (Nvidia) > MPS (Apple Silicon) > CPU; überschreibbar mit HOSN_DEVICE=cpu
-Kamera:  Standard 1280x720 @ 30 FPS, änderbar mit HOSN_RES=1920x1080
-Overlay: wird mit Pillow direkt ins Kamerabild gezeichnet (kein JavaScript).
-TTS:     Mac: eingebautes `say` (Stimme Anna), Windows: pyttsx3, optional Piper:
-         PIPER_MODEL=/pfad/de_DE-thorsten-medium.onnx python hosn_obi.py
-         Die Ausgabe erfolgt am Rechner, nicht im Browser.
-Mac:     Beim ersten Start Kamerazugriff für Terminal/PyCharm erlauben.
-"""
 import asyncio
 from collections import defaultdict
 from functools import lru_cache
@@ -19,13 +5,12 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 import uuid
+
 
 import cv2
 import numpy as np
@@ -43,16 +28,6 @@ try:
     from cv2_enumerate_cameras import enumerate_cameras
 except ImportError:
     enumerate_cameras = None
-
-try:
-    import winsound
-except ImportError:
-    winsound = None
-
-try:
-    import pyttsx3
-except ImportError:
-    pyttsx3 = None
 
 # ==========================================
 # 1. MODELL & ÜBERSETZUNG
@@ -122,6 +97,7 @@ def translate_class_name(raw_name: str):
 
 
 HOSE_POINTS = 0  # Punkte, die der Besitzer der Hose bekommt
+MAX_POINTS = 31  # höchstmögliche Punktzahl
 LOCH_POINTS = 0  # Punkte für ein Loch (3 verschiedene Farben) - bei Bedarf anpassen
 
 
@@ -152,26 +128,8 @@ def calculate_score(cards):
 # ==========================================
 # 2. OVERLAY (PILLOW, DIREKT INS BILD)
 # ==========================================
-ACCENT = (212, 169, 90)
-INK = (232, 228, 216)
-MUTE = (138, 154, 143)
-PANEL = (14, 20, 17)
 
-FONT_CANDIDATES = (
-    # Windows
-    "segoeuib.ttf", "arialbd.ttf", "arial.ttf",
-    # macOS
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/Library/Fonts/Arial Unicode.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
-    # Linux
-    "DejaVuSans-Bold.ttf", "DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-)
-UMLAUT_MAP = str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "Ä": "Ae", "Ö": "Oe", "Ü": "Ue",
-                            "ß": "ss", "–": "-", "·": "|"})
-
+import NiceGUI
 
 @lru_cache(maxsize=1)
 def font_path() -> str | None:
@@ -564,65 +522,10 @@ def video_feed():
 
 
 # ==========================================
-# 5. SPRACHAUSGABE (SERVERSEITIG)
+# 5. MELDUNGEN (NUR BANNER IM KAMERABILD)
 # ==========================================
-TTS_DIR = Path(tempfile.mkdtemp(prefix="hosn_tts_"))
-tts_lock = threading.Lock()
-
-
-def play_wav(path: Path) -> bool:
-    try:
-        if winsound is not None:
-            winsound.PlaySound(str(path), winsound.SND_FILENAME)
-            return True
-        player = "afplay" if sys.platform == "darwin" else "aplay"
-        if shutil.which(player):
-            return subprocess.run([player, str(path)], stderr=subprocess.DEVNULL).returncode == 0
-    except Exception as e:
-        print("[TTS] Wiedergabe fehlgeschlagen:", e)
-    return False
-
-
-def _speak_blocking(text: str) -> None:
-    with tts_lock:
-        piper_model = os.environ.get("PIPER_MODEL")
-        if piper_model and shutil.which("piper"):
-            wav = TTS_DIR / f"{uuid.uuid4().hex}.wav"
-            res = subprocess.run(
-                ["piper", "--model", piper_model, "--output_file", str(wav)],
-                input=text.encode(), stderr=subprocess.DEVNULL,
-            )
-            if res.returncode == 0:
-                played = play_wav(wav)
-                wav.unlink(missing_ok=True)
-                if played:
-                    return
-
-        if sys.platform == "darwin" and shutil.which("say"):
-            if subprocess.run(["say", "-v", "Anna", text], stderr=subprocess.DEVNULL).returncode != 0:
-                subprocess.run(["say", text])
-            return
-
-        if pyttsx3 is not None:
-            engine = pyttsx3.init()
-            for v in engine.getProperty("voices"):
-                if "german" in v.name.lower() or "de-" in str(v.id).lower() or "deu" in str(v.id).lower():
-                    engine.setProperty("voice", v.id)
-                    break
-            engine.say(text)
-            engine.runAndWait()
-            engine.stop()
-        else:
-            print("[TTS] Weder Piper noch pyttsx3 verfügbar:", text)
-
-
-async def speak(text: str) -> None:
-    await asyncio.to_thread(_speak_blocking, text)
-
-
-async def announce(title: str, sub: str = "", say: str | None = None) -> None:
+async def announce(title: str, sub: str = "") -> None:
     overlay.banner(title, sub)
-    await speak(say or f"{title}. {sub}")
 
 
 # ==========================================
@@ -635,25 +538,6 @@ players: list[dict] = [
     for i in range(2)
 ]
 active_player_idx = 0
-
-CSS = """
-:root { --bg:#0e1411; --panel:#151d18; --line:#26332b; --ink:#e8e4d8; --mute:#8a9a8f; --accent:#d4a95a; --bad:#c2574a; }
-body { background:var(--bg); color:var(--ink); font-family: "Inter","Segoe UI",system-ui,sans-serif; margin:0; }
-.panel { background:var(--panel); border:1px solid var(--line); border-radius:14px; }
-.stage { position:relative; aspect-ratio:16/9; background:#050806; border-radius:14px; overflow:hidden; border:1px solid var(--line); }
-.stage img { position:absolute; inset:0; width:100%; height:100%; object-fit:fill; }
-.eyebrow { font-size:11px; letter-spacing:.14em; text-transform:uppercase; color:var(--mute); }
-.prow { display:grid; grid-template-columns: auto 1fr auto auto auto; gap:10px; align-items:center;
-        padding:8px 12px; border-bottom:1px solid var(--line); transition: background 0.15s; }
-.prow:last-child { border-bottom:none; }
-.prow.active { background: rgba(212, 169, 90, 0.12); border-left: 3px solid var(--accent); }
-.prow.out { opacity:.35; }
-.dot { width:10px; height:10px; border-radius:50%; background:var(--accent); display:inline-block; margin-left:4px; }
-.dot.off { background:transparent; border:1px solid var(--mute); }
-.q-field__control { color:var(--ink) !important; }
-.btn-ghost { background:transparent !important; border:1px solid var(--line); color:var(--ink) !important; }
-.btn-main  { background:var(--accent) !important; color:#1a1408 !important; font-weight:600; }
-"""
 
 
 def next_alive(start: int) -> int | None:
@@ -688,12 +572,12 @@ async def ask_points(others: list[dict]):
         ui.label("Punkte der anderen Spieler").classes("text-xl font-semibold")
         ui.label("Bitte die Punkte eintragen").classes("eyebrow")
         for p in others:
-            inputs[p["id"]] = ui.number(label=p["name"], value=0, min=0, step=0.5, format="%g") \
+            inputs[p["id"]] = ui.number(label=p["name"], value=0, min=0, max=MAX_POINTS, step=0.5, format="%g") \
                 .props("dense outlined dark").classes("w-full")
         with ui.row().classes("w-full justify-end gap-2"):
             ui.button("Abbrechen", on_click=lambda: dlg.submit(None)).props("flat").classes("btn-ghost")
             ui.button("Übernehmen", on_click=lambda: dlg.submit(
-                {pid: float(n.value or 0) for pid, n in inputs.items()})).props("unelevated").classes("btn-main")
+                {pid: min(MAX_POINTS, float(n.value or 0)) for pid, n in inputs.items()})).props("unelevated").classes("btn-main")
     result = await dlg
     dlg.delete()
     return result
@@ -754,9 +638,9 @@ async def index():
                     board.refresh()
                     overlay.pulse()
                     if holder is not None:
-                        await announce(f"Hose: {holder['name']}", cards_str, f"{holder['name']} hat die Hose.")
+                        await announce(f"Hose: {holder['name']}", cards_str)
                     else:
-                        await announce("Hose in der Mitte", cards_str, "Die Hose liegt in der Mitte.")
+                        await announce("Hose in der Mitte", cards_str)
 
                 async def capture_for_active():
                     global active_player_idx
@@ -785,15 +669,11 @@ async def index():
                     await announce(
                         f"{p['name']}: {p['points']} Pkt",
                         f"{info} ({cards_str})",
-                        f"{p['name']} hat {str(p['points']).replace('.', ',')} Punkte.",
                     )
 
                 capture_btn = ui.button("Karten übernehmen", icon="check", on_click=capture_for_active) \
                     .props("unelevated dense").classes("btn-main")
                 capture_btn.disable()
-
-                ui.button("Sprechen testen", on_click=lambda: speak("Hosn obi!")) \
-                    .props("flat dense").classes("btn-ghost")
 
             # Status-Sync (Overlay selbst wird im Kamera-Thread gezeichnet)
             def sync_status():
@@ -844,8 +724,8 @@ async def index():
                                     .style("color: var(--accent)" if is_active else "color: var(--mute)")
                                 ui.input(value=p["name"], on_change=lambda e, p=p: p.update(name=e.value)) \
                                     .props("dense borderless dark").classes("font-medium")
-                                ui.number(value=p["points"], min=0, step=0.5, format="%g",
-                                          on_change=lambda e, p=p: p.update(points=float(e.value or 0))) \
+                                ui.number(value=p["points"], min=0, max=MAX_POINTS, step=0.5, format="%g",
+                                          on_change=lambda e, p=p: p.update(points=min(MAX_POINTS, float(e.value or 0)))) \
                                     .props("dense outlined dark").classes("w-20")
                                 with ui.row().classes("items-center gap-0 w-20 justify-end"):
                                     for i in range(START_LIVES):
@@ -877,7 +757,7 @@ async def index():
                     async def lose_life(p):
                         p["lives"] = max(0, p["lives"] - 1)
                         board.refresh()
-                        await announce(p["name"], "verliert ein Leben", f'{p["name"]} verliert ein Leben')
+                        await announce(p["name"], "verliert ein Leben")
 
                     ui.button("Spieler", icon="add", on_click=add).props("flat dense").classes("btn-ghost")
 
@@ -905,7 +785,6 @@ async def index():
                         await announce(
                             f"Sieg: {winner_name}!",
                             f"{loser_names} ist ausgeschieden · Spiel beendet",
-                            f"Hosn obi! {loser_names} hat keine Leben mehr. {winner_name} gewinnt das Spiel!",
                         )
                         return
 
@@ -920,19 +799,11 @@ async def index():
                         await announce(
                             "Hosn obi!",
                             f"{best['name']} (31) · {loser_names} -1 Leben",
-                            f"Hosn obi! {best['name']} hat einunddreißig. {loser_names} verliert ein Leben.",
                         )
                     else:
-                        pts = str(worst["points"]).replace(".", ",")
-                        if len(losers) > 1:
-                            say = (f"Gleichstand. {loser_names} haben jeweils {pts} Punkte "
-                                   f"und verlieren jeweils ein Leben.")
-                        else:
-                            say = f"Runde beendet. {loser_names} hat mit {pts} Punkten am wenigsten und verliert ein Leben."
                         await announce(
                             f"{loser_names} -1 Leben",
                             f"Niedrigste Punkte: {worst['points']:g} Pkt",
-                            say,
                         )
 
                 def new_round():
