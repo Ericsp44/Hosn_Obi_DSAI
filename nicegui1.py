@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 import uuid
+import Style
 
 
 import cv2
@@ -40,7 +41,7 @@ def find_model_path() -> Path:
         candidates.append(Path(os.environ["HOSN_MODEL"]))
     candidates += [
         Path(__file__).resolve().with_name("best.pt"),
-        Path(r"weights/best.pt"),
+        Path(r"C:\Users\sprin\OneDrive\Bulme\5CHEL\KI\YOLO\runs\detect\train-17\weights\best.pt"),
     ]
     for c in candidates:
         if c.exists():
@@ -129,11 +130,11 @@ def calculate_score(cards):
 # 2. OVERLAY (PILLOW, DIREKT INS BILD)
 # ==========================================
 
-import NiceGUI
+
 
 @lru_cache(maxsize=1)
 def font_path() -> str | None:
-    for candidate in FONT_CANDIDATES:
+    for candidate in Style.FONT_CANDIDATES:
         try:
             ImageFont.truetype(candidate, 12)
             return candidate
@@ -156,7 +157,7 @@ def get_font(size: int):
 
 def safe_text(text: str) -> str:
     """Ohne Unicode-Schrift Umlaute umschreiben, damit nichts Kaputtes angezeigt wird."""
-    return text if font_path() else text.translate(UMLAUT_MAP)
+    return text if font_path() else text.translate(Style.UMLAUT_MAP)
 
 
 def fit_font(d, text: str, max_w: float, size: int):
@@ -228,21 +229,21 @@ def render_overlay(frame, boxes):
     label_font = get_font(max(13, int(H / 40)))
     for label, x1, y1, x2, y2 in boxes:
         for X, Y, sx, sy in ((x1, y1, 1, 1), (x2, y1, -1, 1), (x1, y2, 1, -1), (x2, y2, -1, -1)):
-            d.line([(X, Y + sy * c), (X, Y), (X + sx * c, Y)], fill=ACCENT, width=lw)
+            d.line([(X, Y + sy * c), (X, Y), (X + sx * c, Y)], fill=Style.ACCENT, width=lw)
         ty = max(int(24 * k), y1 - 8)
         try:
             bb = d.textbbox((x1, ty), safe_text(label), font=label_font, anchor="ls")
-            d.rectangle([bb[0] - 4, bb[1] - 3, bb[2] + 4, bb[3] + 3], fill=PANEL)
+            d.rectangle([bb[0] - 4, bb[1] - 3, bb[2] + 4, bb[3] + 3], fill=Style.PANEL)
         except ValueError:
             pass
-        draw_text(d, (x1, ty), label, label_font, ACCENT, anchor="ls")
+        draw_text(d, (x1, ty), label, label_font, Style.ACCENT, anchor="ls")
 
     # 2. Pulse (wird dünner statt transparent)
     for p in pulses:
         t = (now - p["t0"]) / p["dur"]
         r = ease(t) * 90 * k
         d.ellipse([W / 2 - r, H / 2 - r, W / 2 + r, H / 2 + r],
-                  outline=ACCENT, width=max(1, int(4 * k * (1 - t))))
+                  outline=Style.ACCENT, width=max(1, int(4 * k * (1 - t))))
 
     # 3. Banner (Fläche per Alpha-Mischung nur im Banner-Bereich)
     for b in banners:
@@ -253,15 +254,15 @@ def render_overlay(frame, boxes):
         cx, cy = W / 2, H / 2
         x0, y0, x1, y1 = int(cx - w / 2), int(cy - h / 2), int(cx + w / 2), int(cy + h / 2)
         region = img.crop((x0, y0, x1, y1))
-        img.paste(Image.blend(region, Image.new("RGB", region.size, PANEL), 0.82 * a), (x0, y0))
-        d.rectangle([x0, y0, x0 + int(4 * k), y1], fill=mix(ACCENT, PANEL, a))
+        img.paste(Image.blend(region, Image.new("RGB", region.size, Style.PANEL), 0.82 * a), (x0, y0))
+        d.rectangle([x0, y0, x0 + int(4 * k), y1], fill=mix(Style.ACCENT, Style.PANEL, a))
         title = safe_text(b["text"])
         draw_text(d, (cx, cy - h * .10 if b["sub"] else cy), title,
-                  fit_font(d, title, w * .92, int(H * .075)), mix(INK, PANEL, a))
+                  fit_font(d, title, w * .92, int(H * .075)), mix(Style.INK, Style.PANEL, a))
         if b["sub"]:
             sub = safe_text(b["sub"])
             draw_text(d, (cx, cy + h * .28), sub,
-                      fit_font(d, sub, w * .92, int(H * .035)), mix(MUTE, PANEL, a))
+                      fit_font(d, sub, w * .92, int(H * .035)), mix(Style.MUTE, Style.PANEL, a))
 
     return cv2.cvtColor(np.asarray(img), cv2.COLOR_RGB2BGR)
 
@@ -585,7 +586,7 @@ async def ask_points(others: list[dict]):
 
 @ui.page("/")
 async def index():
-    ui.add_css(CSS)
+    ui.add_css(Style.CSS)
     ui.dark_mode(True)
 
     with ui.row().classes("w-full items-center justify-between px-6 py-4"):
