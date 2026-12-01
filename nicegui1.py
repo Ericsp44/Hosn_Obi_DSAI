@@ -65,7 +65,7 @@ def find_model_path() -> Path:
         candidates.append(Path(os.environ["HOSN_MODEL"]))
     candidates += [
         Path(__file__).resolve().with_name("best.pt"),
-        Path(r"C:\Users\sprin\OneDrive\Bulme\5CHEL\KI\YOLO\runs\detect\train-7\weights\best.pt"),
+        Path(r"weights/best.pt"),
     ]
     for c in candidates:
         if c.exists():
@@ -122,17 +122,18 @@ def translate_class_name(raw_name: str):
 
 
 HOSE_POINTS = 0  # Punkte, die der Besitzer der Hose bekommt
+LOCH_POINTS = 0  # Punkte für ein Loch (3 verschiedene Farben) - bei Bedarf anpassen
 
 
 def calculate_score(cards):
-    """Gibt (Punkte, Info, ist_hose) zurück. Drei verschiedene Farben = Loch (Hose)."""
+    """Gibt (Punkte, Info, ist_hose) zurück. Hose = 31 in einer Farbe (As + 2x 10er-Karte). Loch = 3 verschiedene Farben (eigene Wertung, keine Hose)."""
     ranks = [c[1] for c in cards]
     if ranks[0] == ranks[1] == ranks[2]:
         return 30.5, f"3 Gleiche ({ranks[0]})", False
 
     suits = {c[0] for c in cards}
     if len(suits) == 3 and "Unbekannt" not in suits:
-        return HOSE_POINTS, "Loch (3 verschiedene Farben)", True
+        return LOCH_POINTS, "Loch (3 verschiedene Farben)", False
 
     color_sums = defaultdict(int)
     for suit, _, pts in cards:
@@ -140,6 +141,11 @@ def calculate_score(cards):
 
     best_suit = max(color_sums, key=color_sums.get)
     max_pts = color_sums[best_suit]
+
+    # 3 Karten einer Farbe mit Wert 31 (As + 2x 10er-Karte) = Hose
+    if len(suits) == 1 and best_suit != "Unbekannt" and max_pts == 31:
+        return HOSE_POINTS, f"Hose (31 in {best_suit})", True
+
     return max_pts, f"{best_suit} ({max_pts} Pkt)", False
 
 
@@ -795,7 +801,7 @@ async def index():
                 n = len(ai_state.detected_cards)
                 if n == 3 and ai_state.current_score is not None:
                     if ai_state.is_hose:
-                        ai_status_lbl.set_text("Hose erkannt – 3 verschiedene Farben")
+                        ai_status_lbl.set_text(f"Hose erkannt – {ai_state.current_info}")
                     else:
                         ai_status_lbl.set_text(f"Erkannt: {ai_state.current_score} Pkt – {ai_state.current_info}")
                     ai_status_lbl.style("color: var(--accent)")
