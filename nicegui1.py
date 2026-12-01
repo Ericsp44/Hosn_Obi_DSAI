@@ -14,8 +14,8 @@ LOCH_POINTS = 0  # Punkte für ein Loch (3 verschiedene Farben) - bei Bedarf anp
 CARD_VALUES = {
     "ass": 11, "as": 11, "sau": 11,
     "koenig": 10, "könig": 10,
-    "ober": 10,
-    "unter": 10,
+    "dame": 10,
+    "bube": 10,
     "zehn": 10, "zehner": 10, "10": 10,
     "neun": 9, "neuner": 9, "9": 9,
     "acht": 8, "achter": 8, "8": 8,
@@ -34,8 +34,8 @@ SUIT_NAMES = {
 RANK_NAMES = {
     "ass": "Ass", "as": "Ass", "sau": "Sau",
     "koenig": "König", "könig": "König",
-    "ober": "Ober",
-    "unter": "Unter",
+    "dame": "Dame",
+    "bube": "Bube",
     "zehn": "10", "zehner": "10", "10": "10",
     "neun": "9", "neuner": "9", "9": "9",
     "acht": "8", "achter": "8", "8": "8",
@@ -79,7 +79,7 @@ def calculate_score(cards):
     best_suit = max(color_sums, key=color_sums.get)
     max_pts = color_sums[best_suit]
 
-    # 3 Karten einer Farbe mit Wert 31 (As + 2x 10er-Karte) = Hose
+    # 3 Karten einer Farbe mit Wert 31 (Ass + 2x 10er-Karte) = Hose
     if len(suits) == 1 and best_suit != "Unbekannt" and max_pts == 31:
         return HOSE_POINTS, f"Hose (31 in {best_suit})", True
 
