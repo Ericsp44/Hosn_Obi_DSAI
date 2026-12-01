@@ -58,6 +58,13 @@ players: list[dict] = [
 active_player_idx = 0
 
 
+def set_points(p: dict, value) -> None:
+    """Übernimmt manuelle Eingaben; ein leeres Feld (None) überschreibt die Punkte NICHT mit 0."""
+    if value is None:
+        return
+    p["points"] = min(MAX_POINTS, float(value))
+
+
 def next_alive(start: int) -> int | None:
     for offset in range(1, len(players) + 1):
         nxt = (start + offset) % len(players)
@@ -162,8 +169,8 @@ async def index():
 
                 async def capture_for_active():
                     global active_player_idx
-                    cards = list(ai_state.detected_cards)
-                    score, info, hose = ai_state.current_score, ai_state.current_info, ai_state.is_hose
+                    cards, score, info, hose = ai_state.snapshot
+                    cards = list(cards)
                     if len(cards) != 3 or score is None:
                         ui.notify("Es müssen genau 3 Karten erkannt werden!", type="warning")
                         return
@@ -196,12 +203,14 @@ async def index():
             # Status-Sync (Overlay selbst wird im Kamera-Thread gezeichnet)
             def sync_status():
                 status.set_text(ai_state.cam_status)
-                n = len(ai_state.detected_cards)
-                if n == 3 and ai_state.current_score is not None:
-                    if ai_state.is_hose:
-                        ai_status_lbl.set_text(f"Hose erkannt – {ai_state.current_info}")
+                cards, score, info, hose = ai_state.snapshot
+                n = len(cards)
+                if n == 3 and score is not None:
+                    cards_txt = ", ".join(f"{c[0]} {c[1]}" for c in cards)
+                    if hose:
+                        ai_status_lbl.set_text(f"Hose erkannt – {info} [{cards_txt}]")
                     else:
-                        ai_status_lbl.set_text(f"Erkannt: {ai_state.current_score} Pkt – {ai_state.current_info}")
+                        ai_status_lbl.set_text(f"Erkannt: {score:g} Pkt – {info} [{cards_txt}]")
                     ai_status_lbl.style("color: var(--accent)")
                     capture_btn.enable()
                 else:
@@ -243,7 +252,7 @@ async def index():
                                 ui.input(value=p["name"], on_change=lambda e, p=p: p.update(name=e.value)) \
                                     .props("dense borderless dark").classes("font-medium")
                                 ui.number(value=p["points"], min=0, max=MAX_POINTS, step=0.5, format="%g",
-                                          on_change=lambda e, p=p: p.update(points=min(MAX_POINTS, float(e.value or 0)))) \
+                                          on_change=lambda e, p=p: set_points(p, e.value)) \
                                     .props("dense outlined dark").classes("w-20")
                                 with ui.row().classes("items-center gap-0 w-20 justify-end"):
                                     for i in range(START_LIVES):

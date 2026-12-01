@@ -1,11 +1,3 @@
-"""Videopipeline für Hosn Obi: Modell, Kamera, Overlay, YOLO-Inferenz und MJPEG-Stream.
-
-Die GUI (Hauptdatei) importiert `ai_state`, `overlay` und `AVAILABLE_CAMERAS` von hier und
-ruft einmalig `setup(calculate_score)` auf. Die Punkteberechnung bleibt in der Hauptdatei.
-Modell: Pfad per Argument, per HOSN_MODEL oder als best.pt neben dieser Datei.
-Gerät:  automatisch CUDA (Nvidia) > MPS (Apple Silicon) > CPU; überschreibbar mit HOSN_DEVICE=cpu
-Kamera: Standard 1280x720 @ 30 FPS, änderbar mit HOSN_RES=1920x1080
-"""
 import asyncio
 from functools import lru_cache
 import json
@@ -372,6 +364,7 @@ class AIState:
         self.latest_jpeg: bytes | None = None
         self.detected_cards = []  # Liste von (suit, rank, pts)
         self.current_score = None
+        self.snapshot = ([], None, "", False)  # (Karten, Punkte, Info, ist_hose) aus EINEM Bild
         self.current_info = ""
         self.is_hose = False
         self.latest_frame = None
@@ -400,6 +393,7 @@ def camera_worker():
             ai_state.latest_frame = None
             ai_state.live_boxes = []
             ai_state.detected_cards = []
+            ai_state.snapshot = ([], None, "", False)
             error_count = 0
 
         if cap is None or not cap.isOpened():
@@ -465,6 +459,7 @@ def inference_worker():
         else:
             sc, inf, hose = None, "", False
 
+        ai_state.snapshot = (detected, sc, inf, hose)  # atomar, damit Karten und Punkte zusammenpassen
         ai_state.live_boxes = boxes_px
         ai_state.detected_cards = detected
         ai_state.current_score = sc
