@@ -7,23 +7,73 @@ import Style
 import video_pipeline
 from video_pipeline import AVAILABLE_CAMERAS, ai_state, overlay
 
-HOSE_POINTS = 0  # Punkte, die der Besitzer der Hose bekommt
+HOSE_POINTS = 31  # Punkte, die der Besitzer der Hose bekommt
 MAX_POINTS = 31  # höchstmögliche Punktzahl
 LOCH_POINTS = 0  # Punkte für ein Loch (3 verschiedene Farben) - bei Bedarf anpassen
+
+CARD_VALUES = {
+    "ass": 11, "as": 11, "sau": 11,
+    "koenig": 10, "könig": 10,
+    "ober": 10,
+    "unter": 10,
+    "zehn": 10, "zehner": 10, "10": 10,
+    "neun": 9, "neuner": 9, "9": 9,
+    "acht": 8, "achter": 8, "8": 8,
+    "sieben": 7, "siebener": 7, "7": 7,
+}
+
+SUIT_NAMES = {
+    "herz": "Herz",
+    "schellen": "Schellen",
+    "eichel": "Eichel",
+    "laub": "Laub",
+    "gras": "Laub",
+    "pik": "Laub",
+}
+
+RANK_NAMES = {
+    "ass": "Ass", "as": "Ass", "sau": "Sau",
+    "koenig": "König", "könig": "König",
+    "ober": "Ober",
+    "unter": "Unter",
+    "zehn": "10", "zehner": "10", "10": "10",
+    "neun": "9", "neuner": "9", "9": "9",
+    "acht": "8", "achter": "8", "8": "8",
+    "sieben": "7", "siebener": "7", "7": "7",
+}
+
+
+def parse_card(card):
+    """Zerlegt z. B. ('Unbekannt', 'neun-herz', 0) in ('Herz', '9', 9)."""
+    suit, rank, pts = card
+    raw_label = rank if suit == "Unbekannt" else f"{rank}-{suit}"
+
+    if "-" in raw_label:
+        raw_rank, raw_suit = raw_label.lower().split("-", 1)
+        parsed_suit = SUIT_NAMES.get(raw_suit, raw_suit.capitalize())
+        parsed_rank = RANK_NAMES.get(raw_rank, raw_rank.capitalize())
+        parsed_pts = CARD_VALUES.get(raw_rank, 0)
+        return parsed_suit, parsed_rank, parsed_pts
+
+    if pts == 0:
+        pts = CARD_VALUES.get(rank.lower(), 0)
+    return suit, rank, pts
 
 
 def calculate_score(cards):
     """Gibt (Punkte, Info, ist_hose) zurück. Hose = 31 in einer Farbe (As + 2x 10er-Karte). Loch = 3 verschiedene Farben (eigene Wertung, keine Hose)."""
-    ranks = [c[1] for c in cards]
+    parsed_cards = [parse_card(c) for c in cards]
+
+    ranks = [c[1] for c in parsed_cards]
     if ranks[0] == ranks[1] == ranks[2]:
         return 30.5, f"3 Gleiche ({ranks[0]})", False
 
-    suits = {c[0] for c in cards}
+    suits = {c[0] for c in parsed_cards}
     if len(suits) == 3 and "Unbekannt" not in suits:
         return LOCH_POINTS, "Loch (3 verschiedene Farben)", False
 
     color_sums = defaultdict(int)
-    for suit, _, pts in cards:
+    for suit, _, pts in parsed_cards:
         color_sums[suit] += pts
 
     best_suit = max(color_sums, key=color_sums.get)
@@ -176,7 +226,8 @@ async def index():
                         return
                     if not players:
                         return
-                    cards_str = ", ".join(f"{c[0]} {c[1]}" for c in cards)
+                    parsed = [parse_card(c) for c in cards]
+                    cards_str = ", ".join(f"{c[0]} {c[1]}" for c in parsed)
 
                     if hose:
                         await handle_hose(cards_str)
@@ -206,7 +257,8 @@ async def index():
                 cards, score, info, hose = ai_state.snapshot
                 n = len(cards)
                 if n == 3 and score is not None:
-                    cards_txt = ", ".join(f"{c[0]} {c[1]}" for c in cards)
+                    parsed = [parse_card(c) for c in cards]
+                    cards_txt = ", ".join(f"{c[0]} {c[1]}" for c in parsed)
                     if hose:
                         ai_status_lbl.set_text(f"Hose erkannt – {info} [{cards_txt}]")
                     else:
